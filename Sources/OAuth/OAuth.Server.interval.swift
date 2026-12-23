@@ -1,0 +1,148 @@
+import Byte
+public import Clock_Concurrency
+import HTTP
+import HTTP_Client
+public import IETF_RFC_3986
+public import IETF_RFC_6749
+import IETF_RFC_7636
+import IETF_RFC_8628
+import IETF_RFC_9110
+import IETF_RFC_9207
+import Time
+
+extension OAuth.Server {
+    public func token(
+        for attempt: OAuth.Attempt,
+        answer: IETF.RFC.`3986`.URI,
+        as client: OAuth.Client
+    ) async throws(OAuth.Error) -> OAuth.Token {
+        let code = try code(of: attempt, in: answer)
+        let body = try OAuth.Server.message { () throws(IETF.RFC.`6749`.Error) in
+            try IETF.RFC.`7636`.Token.request(
+                code: code,
+                redirectURI: attempt.redirect,
+                clientID: client.named,
+                verifier: attempt.verifier.value,
+                extensions: extensions + client.proof
+            ).body
+        }
+        return try await token(answering: body, as: client, scope: attempt.scope)
+    }
+
+    func code(of attempt: OAuth.Attempt, in answer: IETF.RFC.`3986`.URI) throws(OAuth.Error) -> IETF.RFC.`6749`.Authorization.Code {
+        let redirect = try OAuth.Server.message { () throws(IETF.RFC.`6749`.Error) in try IETF.RFC.`6749`.Authorization.Redirect(uri: answer) }
+        guard redirect.state == attempt.state.value else { throw .state }
+        switch redirect {
+        case .error(let error): throw .forbidden(error)
+
+        case .response(let response):
+            do throws(IETF.RFC.`6749`.Error) {
+                try IETF.RFC.`9207`.Authorization.check(response, issuer: metadata.issuer, absence: metadata.absence)
+            } catch {
+                throw .issuer
+            }
+            return response.code
+        }
+    }
+}
+
+extension OAuth.Server {
+    public func token(as client: OAuth.Client, scope: IETF.RFC.`6749`.Scope? = nil) async throws(OAuth.Error) -> OAuth.Token {
+        let body = try OAuth.Server.message { () throws(IETF.RFC.`6749`.Error) in
+            try IETF.RFC.`6749`.Client.Request(scope: scope, clientID: client.named, extensions: extensions + client.proof).body
+        }
+        return try await token(answering: body, as: client, scope: scope)
+    }
+
+    public func refresh(_ token: OAuth.Token, as client: OAuth.Client) async throws(OAuth.Error) -> OAuth.Token {
+        guard let refresh = token.refresh else { throw .ended }
+        let body = try OAuth.Server.message { () throws(IETF.RFC.`6749`.Error) in
+            try IETF.RFC.`6749`.Token.Refresh.Request(
+                refreshToken: refresh.value,
+                clientID: client.named,
+                extensions: extensions + client.proof
+            ).body
+        }
+        return try await self.token(answering: body, as: client, scope: token.scope, after: token)
+    }
+}
+
+extension OAuth.Server {
+    public func token(
+        for device: OAuth.Device,
+        as client: OAuth.Client,
+        scope: IETF.RFC.`6749`.Scope? = nil,
+        clock: some Clock.`Protocol`<Duration>
+    ) async throws(OAuth.Error) -> OAuth.Token {
+        let body = try OAuth.Server.message { () throws(IETF.RFC.`6749`.Error) in
+            try IETF.RFC.`8628`.Token.Request(
+                deviceCode: device.code.value,
+                clientID: client.named,
+                extensions: client.proof
+            ).body
+        }
+        var interval = device.interval
+        while interval < device.expires - wall.now {
+            do {
+                try await clock.sleep(for: interval)
+            } catch {
+                throw .interrupted
+            }
+            do throws(OAuth.Error) {
+                return try await token(answering: body, as: client, scope: scope)
+            } catch {
+                interval = try OAuth.Server.interval(after: error, interval)
+            }
+        }
+        throw .ended
+    }
+
+    static func interval(after error: OAuth.Error, _ interval: Duration) throws(OAuth.Error) -> Duration {
+        switch error {
+        case .client(.unreachable): return interval * 2
+
+        case .refused(let refusal):
+            guard let code = IETF.RFC.`8628`.Token.Error.Code(refusal) else { throw error }
+            if code == .expiredToken { throw .ended }
+            guard !code.isFinal else { throw error }
+            return code.interval(after: interval)
+
+        default: throw error
+        }
+    }
+}
+
+extension OAuth.Server {
+    static func message<Message>(
+        _ make: () throws(IETF.RFC.`6749`.Error) -> Message
+    ) throws(OAuth.Error) -> Message {
+        do throws(IETF.RFC.`6749`.Error) {
+            return try make()
+        } catch {
+            throw .message(error)
+        }
+    }
+
+    func token(
+        answering body: String,
+        as client: OAuth.Client,
+        scope: IETF.RFC.`6749`.Scope?,
+        after old: OAuth.Token? = nil
+    ) async throws(OAuth.Error) -> OAuth.Token {
+        let asked = wall.now
+        let response = try await answer(to: body, at: metadata.token, as: client)
+        let bytes = (response.content ?? []).map(\.bitPattern)
+        if let refusal = OAuth.Server.refusal(in: bytes) { throw .refused(refusal) }
+        guard response.status.isSuccessful else { throw .status(response.status) }
+        let read = try OAuth.Server.message { () throws(IETF.RFC.`6749`.Error) in try IETF.RFC.`6749`.Token.Response(decoding: bytes) }
+        return try OAuth.Token(read, asked: asked, scope: scope, after: old)
+    }
+
+    static func refusal(in bytes: [UInt8]) -> IETF.RFC.`6749`.Token.Error? {
+        do throws(IETF.RFC.`6749`.Error) {
+            return try IETF.RFC.`6749`.Token.Error(decoding: bytes)
+        } catch {
+            return nil
+        }
+    }
+}
