@@ -17,3 +17,11 @@ import Testing
         #expect(throws: OAuth.Error.insecure(address.host)) { try OAuth.Endpoint(address) }
     }
 }
+
+extension `OAuth.Endpoint Tests` {
+    @Test(arguments: ["https:///token", "https://auth.example.com:65536/token"])
+    func `an empty host and a port that Port cannot hold are refused`(address: String) throws {
+        let address = try Fixture.uri(address)
+        #expect(throws: OAuth.Error.insecure(address.host)) { try OAuth.Endpoint(address) }
+    }
+}
