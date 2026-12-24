@@ -145,6 +145,30 @@ import Time
         }
     }
 
+    @Test func `the issuer of an error answer is checked before the error is reported`() async throws {
+        let desk = Fixture.Desk([])
+        let server = try Fixture.server(desk, metadata: Fixture.metadata(absence: .forbidden))
+        let attempt = try Self.attempt(server, as: Fixture.app())
+        for query in ["error=access_denied&iss=https%3A%2F%2Fother.example.com", "error=access_denied"] {
+            await #expect(throws: OAuth.Error.issuer) {
+                try await server.token(for: attempt, answer: Self.back(attempt, query), as: Fixture.app())
+            }
+        }
+        let denied = try IETF.RFC.`9207`.Authorization.error(
+            code: .accessDenied,
+            state: attempt.state.value,
+            issuer: server.metadata.issuer
+        )
+        await #expect(throws: OAuth.Error.forbidden(denied)) {
+            try await server.token(
+                for: attempt,
+                answer: Self.back(attempt, "error=access_denied&iss=https%3A%2F%2Fauth.example.com"),
+                as: Fixture.app()
+            )
+        }
+        #expect(await desk.requests.isEmpty)
+    }
+
     @Test func `a verifier the server refuses, also with status 200, is a refusal`() async throws {
         let refusal = try OAuth.Error.refused(.init(code: .invalidGrant))
         for status in [IETF.RFC.`9110`.Status.badRequest, .ok] {

@@ -33,7 +33,13 @@ extension OAuth.Server {
         let redirect = try OAuth.Server.message { () throws(IETF.RFC.`6749`.Error) in try IETF.RFC.`6749`.Authorization.Redirect(uri: answer) }
         guard redirect.state == attempt.state.value else { throw .state }
         switch redirect {
-        case .error(let error): throw .forbidden(error)
+        case .error(let error):
+            do throws(IETF.RFC.`6749`.Error) {
+                try IETF.RFC.`9207`.Authorization.check(error, issuer: metadata.issuer, absence: metadata.absence)
+            } catch {
+                throw .issuer
+            }
+            throw .forbidden(error)
 
         case .response(let response):
             do throws(IETF.RFC.`6749`.Error) {
