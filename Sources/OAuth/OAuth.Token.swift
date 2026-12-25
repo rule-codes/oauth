@@ -1,29 +1,20 @@
 public import IETF_RFC_6749
 public import IETF_RFC_6750
+import Product_Macro
 public import Time
 
 extension OAuth {
     // UNFROZEN: a token answer may gain fields
+    @Memberwise
     public struct Token: Hashable, Sendable {
         public let access: OAuth.Hidden<IETF.RFC.`6750`.Bearer>
+        @Default(nil)
         public let refresh: OAuth.Hidden<IETF.RFC.`6749`.Token.Refresh>?
         public let issued: Time.Instant
+        @Default(nil)
         public let expires: Time.Instant?
+        @Default(nil)
         public let scope: IETF.RFC.`6749`.Scope?
-
-        public init(
-            access: OAuth.Hidden<IETF.RFC.`6750`.Bearer>,
-            refresh: OAuth.Hidden<IETF.RFC.`6749`.Token.Refresh>? = nil,
-            issued: Time.Instant,
-            expires: Time.Instant? = nil,
-            scope: IETF.RFC.`6749`.Scope? = nil
-        ) {
-            self.access = access
-            self.refresh = refresh
-            self.issued = issued
-            self.expires = expires
-            self.scope = scope
-        }
     }
 }
 

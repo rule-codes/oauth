@@ -3,35 +3,24 @@ public import IETF_RFC_7636
 import IETF_RFC_8259
 import IETF_RFC_8414
 public import IETF_RFC_9207
+import Product_Macro
 
 extension OAuth.Server {
     // UNFROZEN: a server's metadata may gain endpoints
+    @Memberwise
     public struct Metadata: Hashable, Sendable {
         public let issuer: IETF.RFC.`9207`.Issuer
         public let token: OAuth.Endpoint
+        @Default(nil)
         public let authorization: OAuth.Endpoint?
+        @Default(nil)
         public let registration: OAuth.Endpoint?
+        @Default(nil)
         public let device: OAuth.Endpoint?
+        @Default([])
         public let challenges: [String]
+        @Default(IETF.RFC.`9207`.Issuer.Absence.allowed)
         public let absence: IETF.RFC.`9207`.Issuer.Absence
-
-        public init(
-            issuer: IETF.RFC.`9207`.Issuer,
-            token: OAuth.Endpoint,
-            authorization: OAuth.Endpoint? = nil,
-            registration: OAuth.Endpoint? = nil,
-            device: OAuth.Endpoint? = nil,
-            challenges: [String] = [],
-            absence: IETF.RFC.`9207`.Issuer.Absence = .allowed
-        ) {
-            self.issuer = issuer
-            self.token = token
-            self.authorization = authorization
-            self.registration = registration
-            self.device = device
-            self.challenges = challenges
-            self.absence = absence
-        }
     }
 }
 
