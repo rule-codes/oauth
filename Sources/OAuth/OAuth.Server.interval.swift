@@ -135,8 +135,8 @@ extension OAuth.Server {
         case .refused(let refusal):
             guard let code = IETF.RFC.`8628`.Token.Error.Code(refusal) else { throw error }
             if code == .expiredToken { throw .ended }
-            guard !code.isFinal else { throw error }
-            return code.interval(after: interval)
+            guard !code.isFinal, let next = code.interval(after: interval) else { throw error }
+            return next
 
         default: throw error
         }
