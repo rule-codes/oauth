@@ -271,6 +271,16 @@ extension `OAuth.Server Tests` {
         #expect(late.seconds == [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55])
     }
 
+    @Test func `the complete verification address of a device answer is kept`() async throws {
+        let answer = Self.device.replacing(
+            #""interval":5"#,
+            with: #""interval":5,"verification_uri_complete":"https://auth.example.com/go?user_code=WDJB-MJHT""#
+        )
+        let server = try Fixture.server(Fixture.Desk([Fixture.answer(answer)]))
+        let device = try await server.device(as: Fixture.app())
+        #expect(device.complete?.value == "https://auth.example.com/go?user_code=WDJB-MJHT")
+    }
+
     @Test func `a pace longer than the life of the code ends the grant without a request`() async throws {
         let answer = Self.device.replacing(#""interval":5"#, with: #""interval":9223372036854775807"#)
         let desk = Fixture.Desk([Fixture.answer(answer)])

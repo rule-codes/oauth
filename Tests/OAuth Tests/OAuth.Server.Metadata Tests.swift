@@ -25,6 +25,11 @@ import Testing
         #expect(try Self.read(Self.document()).absence == .allowed)
     }
 
+    @Test func `the registration endpoint is read`() throws {
+        let metadata = try Self.read(Self.document(more: #","registration_endpoint":"https://auth.example.com/register""#))
+        #expect(metadata.registration?.address.value == "https://auth.example.com/register")
+    }
+
     @Test func `another issuer, an endpoint without https and a missing token endpoint are refused`() throws {
         #expect(throws: OAuth.Error.metadata(.issuerMismatch)) { try Self.read(Self.document(issuer: "https://other.example.com")) }
         #expect(throws: OAuth.Error.self) { try Self.read(Self.document(token: "http://auth.example.com/token")) }
