@@ -425,6 +425,22 @@ extension `OAuth.Server Tests` {
         #expect(await desk.requests.count == 1)
     }
 
+    static func token(onAClockEndingIn left: Duration) async throws -> OAuth.Token {
+        let desk = Fixture.Desk([Fixture.answer(device), Fixture.granted("one")])
+        let server = try Fixture.server(desk)
+        let asked = try await server.device(as: Fixture.app())
+        let end = Time.Instant(secondsSinceUnixEpoch: Int64.max)
+        return try await server.token(for: asked, as: Fixture.app(), clock: Clock.Immediate(now: .init(end - left)))
+    }
+
+    @Test func `a device grant on a clock that ends before the next question stops the process`() async throws {
+        #expect(try await Self.token(onAClockEndingIn: .seconds(5)).access.value.token == "one")
+        await #expect(processExitsWith: .failure) {
+            let token = try await `OAuth.Server Tests`.token(onAClockEndingIn: .seconds(4))
+            print(token)
+        }
+    }
+
     @Test func `the complete verification address of a device answer is kept`() async throws {
         let answer = Self.device.replacing(
             #""interval":5"#,
