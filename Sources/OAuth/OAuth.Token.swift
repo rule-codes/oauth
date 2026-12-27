@@ -19,7 +19,12 @@ extension OAuth {
 }
 
 extension OAuth.Token {
-    init(_ response: IETF.RFC.`6749`.Token.Response, asked: Time.Instant, scope: IETF.RFC.`6749`.Scope?, after old: OAuth.Token?) throws(OAuth.Error) {
+    init(
+        _ response: IETF.RFC.`6749`.Token.Response,
+        asked: Time.Instant,
+        scope: IETF.RFC.`6749`.Scope?,
+        replacing refresh: OAuth.Hidden<IETF.RFC.`6749`.Token.Refresh>?
+    ) throws(OAuth.Error) {
         guard response.tokenType == .bearer else { throw .kind(response.tokenType) }
         let bearer: IETF.RFC.`6750`.Bearer
         do throws(IETF.RFC.`6750`.Bearer.Error) {
@@ -29,7 +34,7 @@ extension OAuth.Token {
         }
         self.init(
             access: OAuth.Hidden(bearer),
-            refresh: response.refreshToken.map { OAuth.Hidden($0) } ?? old?.refresh,
+            refresh: response.refreshToken.map { OAuth.Hidden($0) } ?? refresh,
             issued: asked,
             expires: try response.expiresIn.map { lifetime throws(OAuth.Error) in try asked.end(of: lifetime) },
             scope: response.scope ?? scope

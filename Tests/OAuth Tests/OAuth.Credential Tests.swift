@@ -124,6 +124,33 @@ import Testing
         #expect(await desk.bodies.last == "grant_type=client_credentials&client_id=app")
     }
 
+    @Test func `a refresh token alone gets the first token, and a newer one takes its place`() async throws {
+        let clock = Clock.Test()
+        let desk = Fixture.Desk { _, count in Fixture.granted("t\(count)", refresh: count == 2 ? "next" : nil) }
+        let credential = OAuth.Credential(
+            refreshing: OAuth.Hidden(try .init("kept")),
+            by: try Fixture.server(desk, clock: clock),
+            as: try Fixture.app(),
+            in: OAuth.Store.Memory()
+        )
+        for access in ["t1", "t2", "t3"] {
+            #expect(try await credential.token().access.value.token == access)
+            #expect(try await credential.token().access.value.token == access)
+            await clock.advance(by: .seconds(3600))
+        }
+        #expect(
+            await desk.bodies == ["kept", "kept", "next"].map { "grant_type=refresh_token&refresh_token=\($0)&client_id=app" }
+        )
+    }
+
+    @Test func `a stored token without a refresh token is renewed with the one given`() async throws {
+        let desk = Fixture.Desk([Fixture.granted("two")])
+        let store = OAuth.Store.Memory(try Fixture.token("one", lifetime: .zero))
+        let credential = OAuth.Credential(refreshing: OAuth.Hidden(try .init("kept")), by: try Fixture.server(desk), as: try Fixture.app(), in: store)
+        #expect(try await credential.token().access.value.token == "two")
+        #expect(await store.token()?.refresh?.value.rawValue == "kept")
+    }
+
     @Test func `a store that cannot be written says so once, and the new token is still used`() async throws {
         let desk = Fixture.Desk { _, _ in Fixture.granted("one") }
         let credential = OAuth.Credential(grantedBy: try Fixture.server(desk), to: try Fixture.app(), in: Broken())

@@ -44,6 +44,18 @@ extension OAuth.Credential {
     }
 
     public init(
+        refreshing refresh: OAuth.Hidden<IETF.RFC.`6749`.Token.Refresh>,
+        by server: OAuth.Server,
+        as client: OAuth.Client,
+        in store: Store,
+        margin: Duration = .seconds(60)
+    ) {
+        self.init(in: store, margin: margin, wall: server.wall) { token throws(OAuth.Error) in
+            try await server.refresh(token?.refresh ?? refresh, as: client, scope: token?.scope)
+        }
+    }
+
+    public init(
         grantedBy server: OAuth.Server,
         to client: OAuth.Client,
         scope: IETF.RFC.`6749`.Scope? = nil,

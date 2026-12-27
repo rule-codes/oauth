@@ -231,6 +231,41 @@ import Time
         #expect(await desk.bodies.first == "grant_type=refresh_token&refresh_token=again&client_id=app")
         await #expect(throws: OAuth.Error.ended) { try await server.refresh(Fixture.token("one"), as: Fixture.app()) }
     }
+
+    @Test func `a refresh token kept by itself is enough for a refresh`() async throws {
+        let desk = Fixture.Desk([Fixture.granted("one"), Fixture.granted("two", refresh: "next")])
+        let server = try Fixture.server(desk)
+        let kept = OAuth.Hidden(try IETF.RFC.`6749`.Token.Refresh("kept"))
+        let first = try await server.refresh(kept, as: Fixture.app(), scope: .init("read"))
+        #expect(first.access.value.token == "one")
+        #expect(first.refresh == kept)
+        #expect(first.scope == (try .init("read")))
+        #expect(try await server.refresh(kept, as: Fixture.app()).refresh?.value.rawValue == "next")
+        #expect(await desk.bodies == Array(repeating: "grant_type=refresh_token&refresh_token=kept&client_id=app", count: 2))
+    }
+
+    @Test func `a code that no attempt asked for is exchanged with its redirect or without`() async throws {
+        let desk = Fixture.Desk([Fixture.granted("one", refresh: "again"), Fixture.granted("two"), Fixture.answer(Fixture.refused, status: .badRequest)])
+        let server = try Fixture.server(desk)
+        let code = OAuth.Hidden(try IETF.RFC.`6749`.Authorization.Code("given"))
+        let secret = OAuth.Hidden(try IETF.RFC.`6749`.Client.Secret("word"))
+        let first = try await server.token(
+            for: code,
+            redirect: Fixture.uri("https://app.example.com/back"),
+            as: OAuth.Client(.init("app"), authentication: .post(secret)),
+            scope: .init("read")
+        )
+        #expect(first.refresh?.value.rawValue == "again")
+        #expect(first.scope == (try .init("read")))
+        #expect(try await server.token(for: code, as: Fixture.app()).access.value.token == "two")
+        #expect(
+            await desk.bodies == [
+                "grant_type=authorization_code&code=given&redirect_uri=https%3A%2F%2Fapp.example.com%2Fback&client_id=app&client_secret=word",
+                "grant_type=authorization_code&code=given&client_id=app",
+            ]
+        )
+        await #expect(throws: OAuth.Error.refused(try .init(code: .invalidGrant))) { try await server.token(for: code, as: Fixture.app()) }
+    }
 }
 
 extension `OAuth.Server Tests` {

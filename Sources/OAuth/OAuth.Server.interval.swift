@@ -60,8 +60,33 @@ extension OAuth.Server {
         return try await token(answering: body, as: client, scope: scope)
     }
 
+    public func token(
+        for code: OAuth.Hidden<IETF.RFC.`6749`.Authorization.Code>,
+        redirect: IETF.RFC.`3986`.URI? = nil,
+        as client: OAuth.Client,
+        scope: IETF.RFC.`6749`.Scope? = nil
+    ) async throws(OAuth.Error) -> OAuth.Token {
+        let body = try OAuth.Server.message { () throws(IETF.RFC.`6749`.Error) in
+            try IETF.RFC.`6749`.Token.Request(
+                code: code.value,
+                redirectURI: redirect,
+                clientID: client.named,
+                extensions: extensions + client.proof
+            ).body
+        }
+        return try await token(answering: body, as: client, scope: scope)
+    }
+
     public func refresh(_ token: OAuth.Token, as client: OAuth.Client) async throws(OAuth.Error) -> OAuth.Token {
         guard let refresh = token.refresh else { throw .ended }
+        return try await self.refresh(refresh, as: client, scope: token.scope)
+    }
+
+    public func refresh(
+        _ refresh: OAuth.Hidden<IETF.RFC.`6749`.Token.Refresh>,
+        as client: OAuth.Client,
+        scope: IETF.RFC.`6749`.Scope? = nil
+    ) async throws(OAuth.Error) -> OAuth.Token {
         let body = try OAuth.Server.message { () throws(IETF.RFC.`6749`.Error) in
             try IETF.RFC.`6749`.Token.Refresh.Request(
                 refreshToken: refresh.value,
@@ -69,7 +94,7 @@ extension OAuth.Server {
                 extensions: extensions + client.proof
             ).body
         }
-        return try await self.token(answering: body, as: client, scope: token.scope, after: token)
+        return try await token(answering: body, as: client, scope: scope, replacing: refresh)
     }
 }
 
@@ -133,7 +158,7 @@ extension OAuth.Server {
         answering body: String,
         as client: OAuth.Client,
         scope: IETF.RFC.`6749`.Scope?,
-        after old: OAuth.Token? = nil
+        replacing refresh: OAuth.Hidden<IETF.RFC.`6749`.Token.Refresh>? = nil
     ) async throws(OAuth.Error) -> OAuth.Token {
         let asked = wall.now
         let response = try await answer(to: body, at: metadata.token, as: client)
@@ -141,7 +166,7 @@ extension OAuth.Server {
         if let refusal = OAuth.Server.refusal(in: bytes) { throw .refused(refusal) }
         guard response.status.isSuccessful else { throw .status(response.status) }
         let read = try OAuth.Server.message { () throws(IETF.RFC.`6749`.Error) in try IETF.RFC.`6749`.Token.Response(decoding: bytes) }
-        return try OAuth.Token(read, asked: asked, scope: scope, after: old)
+        return try OAuth.Token(read, asked: asked, scope: scope, replacing: refresh)
     }
 
     static func refusal(in bytes: [UInt8]) -> IETF.RFC.`6749`.Token.Error? {
