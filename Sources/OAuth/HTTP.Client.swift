@@ -5,7 +5,7 @@ package import IETF_RFC_9110
 
 extension HTTP.Client {
     package func document(at endpoint: OAuth.Endpoint) async throws(OAuth.Error) -> IETF.RFC.`9110`.Message.Response<[Byte]> {
-        try await response(to: .get, at: endpoint, fields: [(.accept, "application/json")])
+        try await response(to: .get, at: endpoint)
     }
 
     func answer(
@@ -14,7 +14,7 @@ extension HTTP.Client {
         at endpoint: OAuth.Endpoint,
         authorization: String? = nil
     ) async throws(OAuth.Error) -> IETF.RFC.`9110`.Message.Response<[Byte]> {
-        var fields: [(IETF.RFC.`9110`.Field.Name, String)] = [(.accept, "application/json"), (.contentType, type)]
+        var fields = [(IETF.RFC.`9110`.Field.Name.contentType, type)]
         if let authorization { fields.append((.authorization, authorization)) }
         return try await response(to: .post, at: endpoint, fields: fields, body: body.map { Byte(bitPattern: $0) })
     }
@@ -22,16 +22,12 @@ extension HTTP.Client {
     private func response(
         to method: IETF.RFC.`9110`.Method,
         at endpoint: OAuth.Endpoint,
-        fields: [(IETF.RFC.`9110`.Field.Name, String)],
+        fields: [(IETF.RFC.`9110`.Field.Name, String)] = [],
         body: [Byte]? = nil
     ) async throws(OAuth.Error) -> IETF.RFC.`9110`.Message.Response<[Byte]> {
-        var headers: IETF.RFC.`9110`.Message.Headers = []
+        var headers: IETF.RFC.`9110`.Message.Headers = [IETF.RFC.`9110`.Field(name: .accept, value: .init(unchecked: "application/json"))]
         for (name, text) in fields {
-            do throws(IETF.RFC.`9110`.Field.Error) {
-                headers.append(IETF.RFC.`9110`.Field(name: name, value: try .init(text)))
-            } catch {
-                throw .malformed
-            }
+            headers.append(IETF.RFC.`9110`.Field(name: name, value: .init(unchecked: text)))
         }
         do throws(HTTP.Client.Error) {
             return try await send(

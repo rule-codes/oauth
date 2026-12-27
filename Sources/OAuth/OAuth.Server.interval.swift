@@ -122,15 +122,15 @@ extension OAuth.Server {
             do throws(OAuth.Error) {
                 return try await token(answering: body, as: client, scope: scope)
             } catch {
-                interval = try OAuth.Server.interval(after: error, interval)
+                interval = try OAuth.Server.interval(after: error, interval, left: device.expires - wall.now)
             }
         }
         throw .ended
     }
 
-    static func interval(after error: OAuth.Error, _ interval: Duration) throws(OAuth.Error) -> Duration {
+    static func interval(after error: OAuth.Error, _ interval: Duration, left: Duration) throws(OAuth.Error) -> Duration {
         switch error {
-        case .client(.unreachable): return interval * 2
+        case .client(.unreachable): return min(interval, left / 2) * 2
 
         case .refused(let refusal):
             guard let code = IETF.RFC.`8628`.Token.Error.Code(refusal) else { throw error }

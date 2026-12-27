@@ -36,11 +36,11 @@ extension Fixture {
         private(set) var requests: [Request] = []
         private(set) var seconds: [Int64] = []
         private let wall: Clock.Wall
-        private let reply: @Sendable (Request, Int) async -> Response
+        private let reply: @Sendable (Request, Int) async -> Response?
 
         init(
             at wall: Clock.Wall = Clock.Wall(fixed: Time.Instant(secondsSinceUnixEpoch: 0)),
-            _ reply: @escaping @Sendable (Request, Int) async -> Response
+            _ reply: @escaping @Sendable (Request, Int) async -> Response?
         ) {
             self.wall = wall
             self.reply = reply
@@ -50,19 +50,36 @@ extension Fixture {
             self.init { _, count in count <= replies.count ? replies[count - 1] : Fixture.answer("", status: .internalServerError) }
         }
 
-        func answer(_ request: Request) async -> Response {
+        func answer(_ request: Request) async throws(HTTP.Client.Error) -> Response {
             requests.append(request)
             seconds.append(wall.now.seconds)
-            return await reply(request, requests.count)
+            guard let response = await reply(request, requests.count) else { throw .unreachable }
+            return response
         }
 
         nonisolated var client: HTTP.Client {
-            HTTP.Client.answered { request in await self.answer(request) }
+            HTTP.Client { request throws(HTTP.Client.Error) in try await self.answer(request) }
         }
 
         var bodies: [String] { requests.map { Fixture.text($0.content ?? []) } }
 
         var addresses: [String] { requests.map { $0.target.reference ?? "" } }
+    }
+}
+
+extension Fixture {
+    struct Gate: Sendable {
+        private let arrived = AsyncStream.makeStream(of: Void.self)
+        private let opened = AsyncStream.makeStream(of: Void.self)
+
+        func pass() async {
+            arrived.continuation.finish()
+            for await _ in opened.stream {}
+        }
+
+        func arrival() async { for await _ in arrived.stream {} }
+
+        func open() { opened.continuation.finish() }
     }
 }
 

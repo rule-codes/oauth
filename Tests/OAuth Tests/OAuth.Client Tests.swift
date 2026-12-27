@@ -30,4 +30,10 @@ import Time
             try OAuth.Client(Self.information(method: "client_secret_basic", secret: nil))
         }
     }
+
+    @Test func `a secret that RFC 6749 does not allow is refused`() throws {
+        #expect(throws: OAuth.Error.message(.invalidParameter("client_secret", reason: "must contain only VSCHAR characters"))) {
+            try OAuth.Client(Self.information(method: nil, secret: "wo\nrd"))
+        }
+    }
 }

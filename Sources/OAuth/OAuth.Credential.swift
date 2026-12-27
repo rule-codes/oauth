@@ -28,10 +28,6 @@ extension OAuth {
             self.wall = wall
             self.renew = renew
         }
-
-        isolated deinit {
-            renewal?.cancel()
-        }
     }
 }
 
@@ -109,7 +105,6 @@ extension OAuth.Credential {
         do throws(OAuth.Error) {
             return .success(try await renewed(insteadOf: rejected))
         } catch {
-            if case .refused = error { refusal = error }
             return .failure(error)
         }
     }
@@ -119,11 +114,21 @@ extension OAuth.Credential {
         if let token = usable(insteadOf: rejected) { return token }
         if let refusal { throw refusal }
         let old = held
-        let token = try await renew(old)
+        let token: OAuth.Token
+        do throws(OAuth.Error) {
+            token = try await renew(old)
+        } catch {
+            note(error, of: old)
+            throw error
+        }
         if let held, held != old { return held }
         held = token
         try await save(token)
         return token
+    }
+
+    private func note(_ error: OAuth.Error, of token: OAuth.Token?) {
+        if case .refused = error, held == token { refusal = error }
     }
 
     private func read() async throws(OAuth.Error) {
@@ -172,7 +177,6 @@ extension OAuth.Credential {
             switch error {
             case .refused, .ended: return held
             case .client(let error): throw error
-            case .interrupted: throw .interrupted
             default: throw .unreachable
             }
         }

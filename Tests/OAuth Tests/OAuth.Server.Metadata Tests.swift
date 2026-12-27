@@ -40,4 +40,16 @@ import Testing
         }
         #expect(throws: OAuth.Error.metadata(.notAnObject)) { try Self.read("[]") }
     }
+
+    @Test func `a document that is no JSON, names no issuer or has an address that cannot be read is refused`() throws {
+        #expect(throws: OAuth.Error.metadata(.missingParameter("issuer"))) { try Self.read("{}") }
+        #expect(throws: OAuth.Error.malformed) {
+            try Self.read(Self.document(more: #","device_authorization_endpoint":"https://[""#))
+        }
+        let error = #expect(throws: OAuth.Error.self) { try Self.read("{") }
+        guard case .metadata(.invalidJSON) = error else {
+            Issue.record("\(String(describing: error))")
+            return
+        }
+    }
 }

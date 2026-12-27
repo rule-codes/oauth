@@ -10,9 +10,25 @@ import Testing
 
 @Suite struct `OAuth.Credential Tests` {
     struct Broken: OAuth.Store.`Protocol` {
-        func token() async throws(OAuth.Store.Error) -> OAuth.Token? { nil }
+        var isReadable = true
+
+        func token() async throws(OAuth.Store.Error) -> OAuth.Token? {
+            guard isReadable else { throw .unreadable }
+            return nil
+        }
 
         func save(_ token: OAuth.Token) async throws(OAuth.Store.Error) { throw .unwritable }
+    }
+
+    struct Slow: OAuth.Store.`Protocol` {
+        let gate = Fixture.Gate()
+
+        func token() async throws(OAuth.Store.Error) -> OAuth.Token? {
+            await gate.pass()
+            return nil
+        }
+
+        func save(_ token: OAuth.Token) async throws(OAuth.Store.Error) {}
     }
 
     static func api(accepting tokens: Set<String>) -> Fixture.Desk {
@@ -80,10 +96,12 @@ import Testing
         let desk = Fixture.Desk { _, _ in Fixture.answer(Fixture.refused, status: .badRequest) }
         let store = OAuth.Store.Memory(try Fixture.token("one", refresh: "again"))
         let credential = OAuth.Credential(refreshedBy: try Fixture.server(desk, clock: clock), as: try Fixture.app(), in: store)
-        let client = Self.api(accepting: ["fresh"]).client.authorized(by: credential)
+        let api = Self.api(accepting: ["fresh"])
+        let client = api.client.authorized(by: credential)
         await clock.advance(by: .seconds(3600))
         #expect(try await client.send(Self.request()).status == .unauthorized)
         #expect(try await client.send(Self.request()).status == .unauthorized)
+        #expect(await api.requests.map { $0.headers[.authorization].map(\.text) } == [["Bearer one"], ["Bearer one"]])
         #expect(await desk.requests.count == 1)
         await #expect(throws: OAuth.Error.refused(try .init(code: .invalidGrant))) { try await credential.token() }
         try await credential.replace(with: Fixture.token("fresh", lifetime: nil))
@@ -164,5 +182,54 @@ import Testing
         let credential = OAuth.Credential(refreshedBy: try Fixture.server(Fixture.Desk([])), as: try Fixture.app(), in: OAuth.Store.Memory())
         #expect(try await api.client.authorized(by: credential).send(Self.request()).status == .unauthorized)
         #expect(await api.requests.map { $0.headers[.authorization].map(\.text) } == [["Basic old"]])
+    }
+
+    @Test func `a store that cannot be read says so, and a request is not sent without its token`() async throws {
+        let api = Self.api(accepting: [])
+        let credential = OAuth.Credential(grantedBy: try Fixture.server(Fixture.Desk([])), to: try Fixture.app(), in: Broken(isReadable: false))
+        await #expect(throws: OAuth.Error.store(.unreadable)) { try await credential.token() }
+        await #expect(throws: HTTP.Client.Error.unreachable) { try await api.client.authorized(by: credential).send(Self.request()) }
+        #expect(await api.requests.isEmpty)
+    }
+
+    @Test func `a token that no header can hold is not sent`() async throws {
+        let api = Self.api(accepting: [])
+        let store = OAuth.Store.Memory(try Fixture.token("a\0b"))
+        let credential = OAuth.Credential(refreshedBy: try Fixture.server(Fixture.Desk([])), as: try Fixture.app(), in: store)
+        await #expect(throws: HTTP.Client.Error.malformed) { try await api.client.authorized(by: credential).send(Self.request()) }
+        #expect(await api.requests.isEmpty)
+    }
+
+    @Test func `a token given while the store is read goes before what the store holds`() async throws {
+        let desk = Fixture.Desk([])
+        let store = Slow()
+        let credential = OAuth.Credential(refreshedBy: try Fixture.server(desk), as: try Fixture.app(), in: store)
+        let asked = Task { try await credential.token() }
+        await store.gate.arrival()
+        try await credential.replace(with: Fixture.token("given"))
+        store.gate.open()
+        #expect(try await asked.value.access.value.token == "given")
+        #expect(await desk.requests.isEmpty)
+    }
+
+    @Test(arguments: [Fixture.granted("two"), Fixture.answer(Fixture.refused, status: .badRequest)])
+    func `a token given during a refresh stays, whatever the refresh answers, and is refreshed in its turn`(first: Fixture.Response) async throws {
+        let clock = Clock.Test()
+        let gate = Fixture.Gate()
+        let desk = Fixture.Desk { _, count in
+            if count == 1 { await gate.pass() }
+            return count == 1 ? first : Fixture.granted("three")
+        }
+        let store = OAuth.Store.Memory(try Fixture.token("one", refresh: "again", lifetime: .zero))
+        let credential = OAuth.Credential(refreshedBy: try Fixture.server(desk, clock: clock), as: try Fixture.app(), in: store)
+        let asked = Task { try await credential.token() }
+        await gate.arrival()
+        try await credential.replace(with: Fixture.token("given", refresh: "newer"))
+        gate.open()
+        #expect(try await asked.value.access.value.token == "given")
+        #expect(await store.token()?.access.value.token == "given")
+        await clock.advance(by: .seconds(3600))
+        #expect(try await credential.token().access.value.token == "three")
+        #expect(await desk.bodies.last == "grant_type=refresh_token&refresh_token=newer&client_id=app")
     }
 }

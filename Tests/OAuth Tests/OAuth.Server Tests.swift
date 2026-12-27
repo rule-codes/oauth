@@ -46,6 +46,59 @@ import Time
         )
     }
 
+    @Test(arguments: ["/tenant", "/tenant/"])
+    func `an issuer with a path is also asked below that path`(path: String) async throws {
+        let issuer = Fixture.issuer + path
+        let desk = Fixture.Desk { _, count in
+            count < 3 ? Fixture.answer("", status: .notFound) : Fixture.answer(`OAuth.Server.Metadata Tests`.document(issuer: issuer))
+        }
+        let server = try await OAuth.Server(at: .init(issuer), over: desk.client, wall: Fixture.wall(Clock.Test()))
+        #expect(server.metadata.issuer.uri.value == issuer)
+        #expect(
+            await desk.addresses == [
+                "https://auth.example.com/.well-known/oauth-authorization-server/tenant",
+                "https://auth.example.com/.well-known/openid-configuration/tenant",
+                "https://auth.example.com/tenant/.well-known/openid-configuration",
+            ]
+        )
+    }
+
+    @Test func `an issuer without a host is refused before anything is sent`() async throws {
+        let desk = Fixture.Desk([])
+        await #expect(throws: OAuth.Error.metadata(.invalidParameter("issuer", reason: "must be an absolute https URI"))) {
+            try await OAuth.Server(at: .init("https:/path"), over: desk.client, wall: Fixture.wall(Clock.Test()))
+        }
+        #expect(await desk.requests.isEmpty)
+    }
+
+    @Test func `an answer without a body is refused as an empty one is`() async throws {
+        for answer in [Fixture.Response(status: .ok), Fixture.answer("")] {
+            let desk = Fixture.Desk { _, _ in answer }
+            let found = await #expect(throws: OAuth.Error.self) {
+                try await OAuth.Server(at: .init(Fixture.issuer), over: desk.client, wall: Fixture.wall(Clock.Test()))
+            }
+            guard case .metadata(.invalidJSON) = found else {
+                Issue.record("\(String(describing: found))")
+                return
+            }
+            let given = await #expect(throws: OAuth.Error.self) { try await Fixture.server(desk).token(as: Fixture.app()) }
+            guard case .message(.invalidJSON) = given else {
+                Issue.record("\(String(describing: given))")
+                return
+            }
+            let registered = await #expect(throws: OAuth.Error.self) { try await Fixture.server(desk).register(.init()) }
+            guard case .registration(.invalidJSON) = registered else {
+                Issue.record("\(String(describing: registered))")
+                return
+            }
+            let device = await #expect(throws: OAuth.Error.self) { try await Fixture.server(desk).device(as: Fixture.app()) }
+            guard case .message(.invalidJSON) = device else {
+                Issue.record("\(String(describing: device))")
+                return
+            }
+        }
+    }
+
     @Test func `metadata that names another issuer is refused, and so is none at all`() async throws {
         let other = Fixture.Desk([Fixture.answer(`OAuth.Server.Metadata Tests`.document(issuer: "https://other.example.com"))])
         await #expect(throws: OAuth.Error.metadata(.issuerMismatch)) {
@@ -61,12 +114,14 @@ import Time
         let desk = Fixture.Desk([
             Fixture.answer(#"{"client_id":"new","client_secret":"word","client_secret_expires_at":0,"redirect_uris":[]}"#, status: .created),
             Fixture.answer(#"{"error":"invalid_redirect_uri"}"#, status: .badRequest),
+            Fixture.answer("<html>", status: .badGateway),
         ])
         let server = try Fixture.server(desk)
         let client = try await server.register(.init(name: "App"))
         #expect(client.identifier.rawValue == "new")
         #expect(client.authentication == .basic(OAuth.Hidden(try .init("word"))))
         await #expect(throws: OAuth.Error.unregistered(.init(.invalidRedirectURI))) { try await server.register(.init()) }
+        await #expect(throws: OAuth.Error.status(.badGateway)) { try await server.register(.init()) }
         let closed = OAuth.Server.Metadata(issuer: server.metadata.issuer, token: server.metadata.token)
         await #expect(throws: OAuth.Error.absent(.registration)) {
             try await Fixture.server(desk, metadata: closed).register(.init())
@@ -213,11 +268,15 @@ import Time
             Fixture.answer(#"{"access_token":"a","token_type":"mac"}"#),
             Fixture.answer("<html>", status: .badGateway),
             Fixture.granted("a", lifetime: Int.max),
+            Fixture.answer(#"{"token_type":"bearer"}"#),
+            Fixture.granted("a b"),
         ])
         let clock = Clock.Test(now: .init(Time.Instant(secondsSinceUnixEpoch: 1)))
         let server = try Fixture.server(desk, clock: clock)
         await #expect(throws: OAuth.Error.kind(try .init("mac"))) { try await server.token(as: Fixture.app()) }
         await #expect(throws: OAuth.Error.status(.badGateway)) { try await server.token(as: Fixture.app()) }
+        await #expect(throws: OAuth.Error.malformed) { try await server.token(as: Fixture.app()) }
+        await #expect(throws: OAuth.Error.message(.missingParameter("access_token"))) { try await server.token(as: Fixture.app()) }
         await #expect(throws: OAuth.Error.malformed) { try await server.token(as: Fixture.app()) }
     }
 
@@ -274,12 +333,12 @@ extension `OAuth.Server Tests` {
 
     static func pending(_ code: String) -> Fixture.Response { Fixture.answer(#"{"error":"\#(code)"}"#, status: .badRequest) }
 
-    static func poll(_ replies: [Fixture.Response]) async throws -> (result: Result<OAuth.Token, OAuth.Error>, seconds: [Int64]) {
+    static func poll(_ replies: [Fixture.Response?]) async throws -> (result: Result<OAuth.Token, OAuth.Error>, seconds: [Int64]) {
         let clock = Clock.Immediate()
         let start = clock.now
         let wall = Clock.Wall { Time.Instant(secondsSinceUnixEpoch: 0) + start.duration(to: clock.now) }
         let answers = [Fixture.answer(device)] + replies
-        let desk = Fixture.Desk(at: wall) { _, count in answers.prefix(count).last ?? Fixture.answer("") }
+        let desk = Fixture.Desk(at: wall) { _, count in answers[min(count, answers.count) - 1] }
         let server = OAuth.Server(try Fixture.metadata(), over: desk.client, wall: wall)
         let device = try await server.device(as: Fixture.app(), scope: .init("read"))
         #expect(device.user.rawValue == "WDJB-MJHT")
@@ -304,6 +363,66 @@ extension `OAuth.Server Tests` {
         let late = try await Self.poll([Self.pending("authorization_pending")])
         #expect(late.result == .failure(.ended))
         #expect(late.seconds == [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55])
+    }
+
+    @Test func `the device grant waits twice as long after each time the server cannot be reached`() async throws {
+        let poll = try await Self.poll([nil, nil, Fixture.granted("one")])
+        #expect(try poll.result.get().access.value.token == "one")
+        #expect(poll.seconds == [0, 5, 15, 35])
+        let away = try await Self.poll([nil])
+        #expect(away.result == .failure(.ended))
+        #expect(away.seconds == [0, 5, 15, 35])
+    }
+
+    @Test func `a device is refused as the server refuses it`() async throws {
+        let desk = Fixture.Desk([Self.pending("invalid_client"), Fixture.answer("<html>", status: .badGateway)])
+        let server = try Fixture.server(desk)
+        await #expect(throws: OAuth.Error.refused(try .init(code: .invalidClient))) { try await server.device(as: Fixture.app()) }
+        await #expect(throws: OAuth.Error.status(.badGateway)) { try await server.device(as: Fixture.app()) }
+    }
+
+    @Test func `a server without an authorization or a device endpoint says so before anything is sent`() async throws {
+        let desk = Fixture.Desk([])
+        let whole = try Fixture.metadata()
+        let server = try Fixture.server(desk, metadata: OAuth.Server.Metadata(issuer: whole.issuer, token: whole.token))
+        #expect(throws: OAuth.Error.absent(.authorization)) { try Self.attempt(server, as: Fixture.app()) }
+        await #expect(throws: OAuth.Error.absent(.device)) { try await server.device(as: Fixture.app()) }
+        #expect(await desk.requests.isEmpty)
+    }
+
+    @Test func `a refusal of another kind and a failing server end the device grant`() async throws {
+        #expect(try await Self.poll([Self.pending("invalid_client")]).result == .failure(.refused(try .init(code: .invalidClient))))
+        #expect(try await Self.poll([Fixture.answer("", status: .badGateway)]).result == .failure(.status(.badGateway)))
+    }
+
+    @Test(arguments: [Duration.seconds(Int64.min), .seconds(-1), .zero])
+    func `a device is asked for at most once a second, whatever pace it states`(interval: Duration) async throws {
+        let clock = Clock.Immediate()
+        let start = clock.now
+        let wall = Clock.Wall { Time.Instant(secondsSinceUnixEpoch: 0) + start.duration(to: clock.now) }
+        let desk = Fixture.Desk(at: wall) { _, _ in nil }
+        let device = OAuth.Device(
+            code: OAuth.Hidden(try .init("dev")),
+            user: try .init("WDJB-MJHT"),
+            verification: try Fixture.uri("https://auth.example.com/go"),
+            expires: Time.Instant(secondsSinceUnixEpoch: 10),
+            interval: interval
+        )
+        #expect(device.interval == .seconds(1))
+        let server = OAuth.Server(try Fixture.metadata(), over: desk.client, wall: wall)
+        await #expect(throws: OAuth.Error.ended) { try await server.token(for: device, as: Fixture.app(), clock: clock) }
+        #expect(await desk.seconds == [1, 3, 7])
+    }
+
+    @Test func `a device grant that is cancelled says it was interrupted`() async throws {
+        let desk = Fixture.Desk([Fixture.answer(Self.device)])
+        let server = try Fixture.server(desk)
+        let client = try Fixture.app()
+        let device = try await server.device(as: client)
+        let asked = Task { try await server.token(for: device, as: client, clock: Clock.Test()) }
+        asked.cancel()
+        await #expect(throws: OAuth.Error.interrupted) { try await asked.value }
+        #expect(await desk.requests.count == 1)
     }
 
     @Test func `the complete verification address of a device answer is kept`() async throws {

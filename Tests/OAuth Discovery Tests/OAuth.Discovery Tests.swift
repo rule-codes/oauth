@@ -46,8 +46,11 @@
         }
 
         static func discovery(_ pages: [String: Response]) -> OAuth.Discovery {
-            let site = HTTP.Client.answered { request in pages[request.target.reference ?? ""] ?? Response(status: .notFound) }
-            return OAuth.Discovery(
+            discovery(at: HTTP.Client.answered { request in pages[request.target.reference ?? ""] ?? Response(status: .notFound) })
+        }
+
+        static func discovery(at site: HTTP.Client) -> OAuth.Discovery {
+            OAuth.Discovery(
                 over: HTTP.Client.Public(connect: { _ in site }, resolver: Names(), redirects: 0, size: 65536, media: []),
                 wall: Clock.Wall(fixed: Time.Instant(secondsSinceUnixEpoch: 0))
             )
@@ -100,6 +103,34 @@
                 issuer + "/.well-known/oauth-authorization-server": Self.server(issuer),
             ])
             await #expect(throws: OAuth.Error.client(.unreachable)) { try await discovery.server(for: Self.uri(Self.api)) }
+        }
+
+        @Test func `a resource without metadata, and metadata that cannot be read, are refused`() async throws {
+            await #expect(throws: OAuth.Error.status(.notFound)) { try await Self.discovery([:]).server(for: Self.uri(Self.api)) }
+            for page in [Response(status: .ok), Self.document("")] {
+                let error = await #expect(throws: OAuth.Error.self) {
+                    try await Self.discovery([Self.place: page]).server(for: Self.uri(Self.api))
+                }
+                guard case .resource(.invalidJSON) = error else {
+                    Issue.record("\(String(describing: error))")
+                    return
+                }
+            }
+        }
+
+        @Test func `a server that is no https address is refused`() async throws {
+            let discovery = Self.discovery([Self.place: Self.resource(Self.api, server: Self.auth)])
+            let resource = try await discovery.resource(at: Self.uri(Self.api))
+            await #expect(throws: OAuth.Error.message(.invalidParameter("iss", reason: "must use the https scheme"))) {
+                try await discovery.server(Self.uri("http://auth.example.com"), for: resource)
+            }
+        }
+
+        @Test func `the failure of the client below is the one reported, and a host that is no domain name is malformed`() async throws {
+            let away = Self.discovery(at: HTTP.Client { _ throws(HTTP.Client.Error) in throw .interrupted })
+            await #expect(throws: OAuth.Error.client(.interrupted)) { try await away.server(for: Self.uri(Self.api)) }
+            let long = "https://" + String(repeating: "a", count: 64) + ".example.com/"
+            await #expect(throws: OAuth.Error.client(.malformed)) { try await away.server(for: Self.uri(long)) }
         }
 
         @Test func `an authorization address on the own machine is not taken from a stranger`() async throws {
