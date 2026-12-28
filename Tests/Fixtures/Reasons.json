@@ -1,14 +1,14 @@
 [
   {
     "place": "Sources/OAuth/OAuth.Server.interval.swift interval arithmetic",
-    "digest": "e176780b25f73578-9c72f243e0377a84",
+    "digest": "e176780b25f73578-3555b1c0d17c365d",
     "claim": "safe",
     "reason": "min gives left / 2 or less, so its double is at most left. It is not below the lowest Duration either: left / 2 doubled is never further from zero than left, and interval is above zero, for Device.init writes max(interval, .seconds(1)) and in token(for:as:scope:clock:) every later interval is this result or a longer one, while a result that is not above zero ends the loop.",
     "writer": 9634
   },
   {
     "place": "Sources/OAuth/OAuth.Server.interval.swift token call",
-    "digest": "c023bce8920dfdd5-84a335724e54e07f",
+    "digest": "33c4d82c5f77f31f-6429637494af3329",
     "claim": "precondition",
     "reason": "sleep(for:) makes its deadline with InstantProtocol's advanced(by:), which can neither throw nor return nothing. The clock is the caller's own and must have an instant one interval after its now. interval is at least a second and shorter than the life the device has left. The test 'a device grant on a clock that ends before the next question stops the process' holds the boundary.",
     "writer": 9634
