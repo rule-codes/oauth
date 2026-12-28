@@ -193,13 +193,13 @@ extension OAuth.Server {
     }
 
     private func reply(decoding bytes: [UInt8]) throws(OAuth.Error) -> IETF.RFC.`6749`.Token.Response {
-        if let object = renamed(bytes) {
+        if let object = object(in: bytes) {
             return try OAuth.Server.message { () throws(IETF.RFC.`6749`.Error) in try IETF.RFC.`6749`.Token.Response(json: object) }
         }
         return try OAuth.Server.message { () throws(IETF.RFC.`6749`.Error) in try IETF.RFC.`6749`.Token.Response(decoding: bytes) }
     }
 
-    private func renamed(_ bytes: [UInt8]) -> IETF.RFC.`8259`.Object? {
+    private func object(in bytes: [UInt8]) -> IETF.RFC.`8259`.Object? {
         guard !metadata.bearers.isEmpty else { return nil }
         let value: IETF.RFC.`8259`.Value
         do throws(IETF.RFC.`8259`.Error) {
@@ -207,8 +207,10 @@ extension OAuth.Server {
         } catch {
             return nil
         }
-        guard var object = value.object, let kind = object["token_type"]?.string, metadata.bearers.contains(kind) else { return nil }
-        object["token_type"] = .string(IETF.RFC.`6749`.Token.Kind.bearer.description)
+        guard var object = value.object else { return nil }
+        if let kind = object["token_type"]?.string, metadata.bearers.contains(kind) {
+            object["token_type"] = .string(IETF.RFC.`6749`.Token.Kind.bearer.description)
+        }
         return object
     }
 
