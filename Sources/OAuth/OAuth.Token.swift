@@ -1,5 +1,6 @@
 public import IETF_RFC_6749
 public import IETF_RFC_6750
+public import IETF_RFC_8259
 import Product_Macro
 public import Time
 
@@ -15,6 +16,8 @@ extension OAuth {
         public let expires: Time.Instant?
         @Default(nil)
         public let scope: IETF.RFC.`6749`.Scope?
+        @Default(OAuth.Hidden(IETF.RFC.`8259`.Object()))
+        public let extensions: OAuth.Hidden<IETF.RFC.`8259`.Object>
     }
 }
 
@@ -37,7 +40,8 @@ extension OAuth.Token {
             refresh: response.refreshToken.map { OAuth.Hidden($0) } ?? refresh,
             issued: asked,
             expires: try response.expiresIn.map { lifetime throws(OAuth.Error) in try asked.end(of: lifetime) },
-            scope: response.scope ?? scope
+            scope: response.scope ?? scope,
+            extensions: OAuth.Hidden(response.extensions)
         )
     }
 }
