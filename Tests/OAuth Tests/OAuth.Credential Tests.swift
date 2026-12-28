@@ -192,6 +192,23 @@ import Testing
         #expect(await api.requests.isEmpty)
     }
 
+    @Test func `a service with a header of its own gets the token there, and nothing else is touched`() async throws {
+        let name = try IETF.RFC.`9110`.Field.Name("X-Own-Token")
+        let api = Fixture.Desk { request, _ in
+            Fixture.answer("", status: request.headers[name].map(\.text) == ["two"] ? .ok : .unauthorized)
+        }
+        let store = OAuth.Store.Memory(try Fixture.token("one", refresh: "again"))
+        let credential = OAuth.Credential(refreshedBy: try Fixture.server(Fixture.Desk([Fixture.granted("two")])), as: try Fixture.app(), in: store)
+        let client = api.client.authorized(by: credential) { token throws(IETF.RFC.`9110`.Field.Error) in
+            IETF.RFC.`9110`.Field(name: name, value: try .init(token.access.value.token))
+        }
+        var request = Self.request()
+        request.headers.append(IETF.RFC.`9110`.Field(name: name, value: .init(unchecked: "old")))
+        #expect(try await client.send(request).status == .ok)
+        #expect(await api.requests.map { $0.headers[name].map(\.text) } == [["one"], ["two"]])
+        #expect(await api.requests.last?.headers[.authorization] == request.headers[.authorization])
+    }
+
     @Test func `a token that no header can hold is not sent`() async throws {
         let api = Self.api(accepting: [])
         let store = OAuth.Store.Memory(try Fixture.token("a\0b"))

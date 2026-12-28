@@ -1,7 +1,8 @@
 package import Byte
 public import HTTP
 public import HTTP_Client
-package import IETF_RFC_9110
+import IETF_RFC_6750
+public import IETF_RFC_9110
 
 extension HTTP.Client {
     package func document(at endpoint: OAuth.Endpoint) async throws(OAuth.Error) -> IETF.RFC.`9110`.Message.Response<[Byte]> {
@@ -41,13 +42,22 @@ extension HTTP.Client {
 
 extension HTTP.Client {
     public func authorized<Store>(by credential: OAuth.Credential<Store>) -> Self {
+        authorized(by: credential) { token throws(IETF.RFC.`9110`.Field.Error) in
+            IETF.RFC.`9110`.Field(name: .authorization, value: try .init(token.access.value.authorizationHeaderValue()))
+        }
+    }
+
+    public func authorized<Store>(
+        by credential: OAuth.Credential<Store>,
+        writing field: @escaping @Sendable (OAuth.Token) throws(IETF.RFC.`9110`.Field.Error) -> IETF.RFC.`9110`.Field
+    ) -> Self {
         let client = self
         return Self(
             send: { request throws(HTTP.Client.Error) in
-                try await credential.response(to: request) { request throws(HTTP.Client.Error) in try await client.send(request) }
+                try await credential.response(to: request, writing: field) { request throws(HTTP.Client.Error) in try await client.send(request) }
             },
             streaming: HTTP.Client.Streaming { request throws(HTTP.Client.Error) in
-                try await credential.response(to: request) { request throws(HTTP.Client.Error) in try await client.stream(request) }
+                try await credential.response(to: request, writing: field) { request throws(HTTP.Client.Error) in try await client.stream(request) }
             }
         )
     }

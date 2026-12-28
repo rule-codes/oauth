@@ -21,6 +21,8 @@ extension OAuth.Server {
         public let challenges: [String]
         @Default(IETF.RFC.`9207`.Issuer.Absence.allowed)
         public let absence: IETF.RFC.`9207`.Issuer.Absence
+        @Default([])
+        public let bearers: [String]
     }
 }
 

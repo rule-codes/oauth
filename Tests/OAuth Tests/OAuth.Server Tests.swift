@@ -292,6 +292,73 @@ import Time
         await #expect(throws: OAuth.Error.ended) { try await server.refresh(Fixture.token("one"), as: Fixture.app()) }
     }
 
+    @Test func `a grant the caller writes is sent as it is, with the proof of the client`() async throws {
+        let desk = Fixture.Desk { _, _ in Fixture.granted("one") }
+        let server = try Fixture.server(desk)
+        let secret = OAuth.Hidden(try IETF.RFC.`6749`.Client.Secret("word"))
+        let grant = [IETF.RFC.`6749`.Parameter(name: "grant_type", value: "urn:example:grant"), .init(name: "proof", value: "a&b")]
+        let token = try await server.token(for: grant, as: OAuth.Client(.init("app"), authentication: .basic(secret)), scope: .init("read"))
+        _ = try await server.token(for: grant, as: OAuth.Client(.init("app"), authentication: .post(secret)))
+        #expect(token.access.value.token == "one")
+        #expect(token.scope?.rawValue == "read")
+        #expect(
+            await desk.bodies == [
+                "grant_type=urn%3Aexample%3Agrant&proof=a%26b",
+                "grant_type=urn%3Aexample%3Agrant&proof=a%26b&client_id=app&client_secret=word",
+            ]
+        )
+        #expect(await desk.requests.map { $0.headers[.authorization].map(\.text) } == [["Basic YXBwOndvcmQ="], []])
+    }
+
+    @Test func `a server's own name for a bearer token is read as one, and no other name is`() async throws {
+        let desk = Fixture.Desk([
+            Fixture.answer(#"{"access_token":"a","token_type":"Own Token"}"#),
+            Fixture.answer(#"{"access_token":"b","token_type":"bearer"}"#),
+            Fixture.answer(#"{"access_token":"c","token_type":"mac"}"#),
+            Fixture.answer("<html>"),
+        ])
+        let plain = try Fixture.metadata()
+        let server = try Fixture.server(desk, metadata: .init(issuer: plain.issuer, token: plain.token, bearers: ["Own Token"]))
+        #expect(try await server.token(as: Fixture.app()).access.value.token == "a")
+        #expect(try await server.token(as: Fixture.app()).access.value.token == "b")
+        await #expect(throws: OAuth.Error.kind(try .init("mac"))) { try await server.token(as: Fixture.app()) }
+        await #expect(throws: OAuth.Error.self) { try await server.token(as: Fixture.app()) }
+        #expect(await desk.requests.count == 4)
+    }
+
+    @Test func `a refresh token that has ended is not sent, and its end stays with it`() async throws {
+        let clock = Clock.Test()
+        let desk = Fixture.Desk([
+            Fixture.answer(#"{"access_token":"a","token_type":"bearer","refresh_token":"r","refresh_token_expires_in":100}"#),
+            Fixture.granted("b"),
+            Fixture.granted("c", refresh: "r"),
+            Fixture.granted("d", refresh: "s"),
+            Fixture.answer(#"{"access_token":"e","token_type":"bearer","refresh_token_expires_in":-1}"#),
+        ])
+        let server = try Fixture.server(desk, clock: clock)
+        let start = Time.Instant(secondsSinceUnixEpoch: 0)
+        let first = try await server.token(as: Fixture.app())
+        #expect(first.renewable == start + .seconds(100))
+        await clock.advance(by: .seconds(99))
+        let second = try await server.refresh(first, as: Fixture.app())
+        #expect(second.renewable == start + .seconds(100))
+        let third = try await server.refresh(second, as: Fixture.app())
+        #expect(third.renewable == start + .seconds(100))
+        let fourth = try await server.refresh(third, as: Fixture.app())
+        #expect(fourth.renewable == nil)
+        await #expect(throws: OAuth.Error.malformed) { try await server.refresh(fourth, as: Fixture.app()) }
+        await clock.advance(by: .seconds(1))
+        await #expect(throws: OAuth.Error.ended) { try await server.refresh(third, as: Fixture.app()) }
+        #expect(await desk.requests.count == 5)
+    }
+
+    @Test func `only an end or a refused grant needs a new consent`() throws {
+        #expect(OAuth.Error.ended.needsConsent)
+        #expect(OAuth.Error.refused(try .init(code: .invalidGrant)).needsConsent)
+        #expect(!OAuth.Error.refused(try .init(code: .invalidClient)).needsConsent)
+        #expect(!OAuth.Error.client(.unreachable).needsConsent)
+    }
+
     @Test func `a refresh token kept by itself is enough for a refresh`() async throws {
         let desk = Fixture.Desk([Fixture.granted("one"), Fixture.granted("two", refresh: "next")])
         let server = try Fixture.server(desk)

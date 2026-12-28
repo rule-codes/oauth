@@ -78,7 +78,7 @@
             }
         }
 
-        // CEILING: The storage is of the task that waits for the actor, not of the token: one call allocates twice, three in a row three times.
+        // CEILING: The storage is of the task that waits for the actor, not of the token.
         @Test
         func `OAuth.Credential.token() of a token that still holds`() throws {
             let token = OAuth.Token(
@@ -86,7 +86,7 @@
                 issued: Time.Instant(secondsSinceUnixEpoch: 0)
             )
             let credential = OAuth.Credential(refreshedBy: try Self.server(), as: OAuth.Client(try .init("app")), in: OAuth.Store.Memory(token))
-            Self.record("OAuth.Credential.token()", expected: 2) {
+            Self.record("OAuth.Credential.token()", expected: 1) {
                 do { Benchmark.consume(try await credential.token()) } catch {}
             }
         }

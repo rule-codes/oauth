@@ -18,6 +18,8 @@ extension OAuth {
         public let scope: IETF.RFC.`6749`.Scope?
         @Default(OAuth.Hidden(IETF.RFC.`8259`.Object()))
         public let extensions: OAuth.Hidden<IETF.RFC.`8259`.Object>
+        @Default(nil)
+        public let renewable: Time.Instant?
     }
 }
 
@@ -26,7 +28,8 @@ extension OAuth.Token {
         _ response: IETF.RFC.`6749`.Token.Response,
         asked: Time.Instant,
         scope: IETF.RFC.`6749`.Scope?,
-        replacing refresh: OAuth.Hidden<IETF.RFC.`6749`.Token.Refresh>?
+        replacing refresh: OAuth.Hidden<IETF.RFC.`6749`.Token.Refresh>?,
+        renewable: Time.Instant?
     ) throws(OAuth.Error) {
         guard response.tokenType == .bearer else { throw .kind(response.tokenType) }
         let bearer: IETF.RFC.`6750`.Bearer
@@ -41,8 +44,17 @@ extension OAuth.Token {
             issued: asked,
             expires: try response.expiresIn.map { lifetime throws(OAuth.Error) in try asked.end(of: lifetime) },
             scope: response.scope ?? scope,
-            extensions: OAuth.Hidden(response.extensions)
+            extensions: OAuth.Hidden(response.extensions),
+            renewable: try response.renewable(asked: asked) ?? (response.refreshToken.map { $0 == refresh?.value } ?? true ? renewable : nil)
         )
+    }
+}
+
+extension IETF.RFC.`6749`.Token.Response {
+    fileprivate func renewable(asked: Time.Instant) throws(OAuth.Error) -> Time.Instant? {
+        guard let value = extensions["refresh_token_expires_in"], !value.isNull else { return nil }
+        guard let seconds = value.number?.int64, seconds >= 0 else { throw .malformed }
+        return try asked.end(of: .seconds(seconds))
     }
 }
 

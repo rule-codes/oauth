@@ -32,3 +32,13 @@ extension OAuth {
         case interrupted
     }
 }
+
+extension OAuth.Error {
+    public var needsConsent: Bool {
+        switch self {
+        case .ended: true
+        case .refused(let refusal): refusal.code == .invalidGrant
+        default: false
+        }
+    }
+}

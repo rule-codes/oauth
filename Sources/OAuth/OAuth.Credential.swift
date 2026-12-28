@@ -47,7 +47,8 @@ extension OAuth.Credential {
         margin: Duration = .seconds(60)
     ) {
         self.init(in: store, margin: margin, wall: server.wall) { token throws(OAuth.Error) in
-            try await server.refresh(token?.refresh ?? refresh, as: client, scope: token?.scope)
+            guard let token, token.refresh != nil else { return try await server.refresh(refresh, as: client, scope: token?.scope) }
+            return try await server.refresh(token, as: client)
         }
     }
 
@@ -66,7 +67,8 @@ extension OAuth.Credential {
 
 extension OAuth.Credential {
     public func token() async throws(OAuth.Error) -> OAuth.Token {
-        try await token(insteadOf: nil)
+        if let token = usable(insteadOf: nil) { return token }
+        return try await token(insteadOf: nil)
     }
 
     public func replace(with token: OAuth.Token) async throws(OAuth.Error) {
@@ -156,10 +158,11 @@ extension OAuth.Credential {
 extension OAuth.Credential {
     nonisolated func response<Content>(
         to request: IETF.RFC.`9110`.Message.Request<[Byte]>,
+        writing field: @Sendable (OAuth.Token) throws(IETF.RFC.`9110`.Field.Error) -> IETF.RFC.`9110`.Field,
         from send: @Sendable (IETF.RFC.`9110`.Message.Request<[Byte]>) async throws(HTTP.Client.Error) -> IETF.RFC.`9110`.Message.Response<Content>
     ) async throws(HTTP.Client.Error) -> IETF.RFC.`9110`.Message.Response<Content> {
         guard let token = try await current() else { return try await send(request) }
-        let first = try await send(try request.authorized(by: token))
+        let first = try await send(try request.authorized(by: token, writing: field))
         guard first.status == .unauthorized else { return first }
         let next: OAuth.Token
         do throws(OAuth.Error) {
@@ -167,7 +170,7 @@ extension OAuth.Credential {
         } catch {
             return first
         }
-        return try await send(try request.authorized(by: next))
+        return try await send(try request.authorized(by: next, writing: field))
     }
 
     private func current() async throws(HTTP.Client.Error) -> OAuth.Token? {

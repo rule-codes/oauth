@@ -258,5 +258,38 @@
                 Benchmark.consume(site.authorized(by: credential))
             }
         }
+
+        // CEILING: The request body, its headers and the answer read from JSON are each made for this one request.
+        @Test
+        func `OAuth.Server.token(for:as:scope:) of a grant the caller writes`() throws {
+            let server = try Self.server(answering: Self.issued)
+            let client = try Self.client()
+            let grant = [IETF.RFC.`6749`.Parameter(name: "grant_type", value: "urn:example:grant")]
+            Self.record("OAuth.Server.token(for:as:scope:)", expected: 17) {
+                do { Benchmark.consume(try await server.token(for: grant, as: client)) } catch {}
+            }
+        }
+
+        // CEILING: The client it returns holds two closures, each with what it captures.
+        @Test
+        func `HTTP.Client.authorized(by:writing:) wraps the client it is given`() throws {
+            let credential = OAuth.Credential(
+                grantedBy: try Self.server(answering: Self.issued),
+                to: try Self.client(),
+                in: OAuth.Store.Memory()
+            )
+            let site = Self.site(Self.issued)
+            let field = IETF.RFC.`9110`.Field(name: .authorization, value: .init(unchecked: "Own token"))
+            let write: @Sendable (OAuth.Token) throws(IETF.RFC.`9110`.Field.Error) -> IETF.RFC.`9110`.Field = { _ in field }
+            Self.record("HTTP.Client.authorized(by:writing:)", expected: 3) {
+                Benchmark.consume(site.authorized(by: credential, writing: write))
+            }
+        }
+
+        @Test
+        func `OAuth.Error.needsConsent of a refusal`() throws {
+            let error = OAuth.Error.refused(try .init(code: .invalidGrant))
+            Self.record("OAuth.Error.needsConsent", expected: 0) { Benchmark.consume(error.needsConsent) }
+        }
     }
 #endif
