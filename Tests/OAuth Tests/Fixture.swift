@@ -20,18 +20,6 @@ enum Fixture {
 }
 
 extension Fixture {
-    struct Chance: RandomNumberGenerator {
-        var state: UInt64
-
-        mutating func next() -> UInt64 {
-            state &+= 0x9E37_79B9_7F4A_7C15
-            let mixed = (state ^ (state >> 30)) &* 0xBF58_476D_1CE4_E5B9
-            return mixed ^ (mixed >> 31)
-        }
-    }
-}
-
-extension Fixture {
     actor Desk {
         private(set) var requests: [Request] = []
         private(set) var seconds: [Int64] = []

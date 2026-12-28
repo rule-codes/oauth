@@ -12,16 +12,17 @@ import IETF_RFC_8707
 import IETF_RFC_9110
 import IETF_RFC_9207
 import OAuth
+import Random
 import Testing
 import Time
 
 @Suite struct `OAuth.Server Tests` {
     static func attempt(_ server: OAuth.Server, as client: OAuth.Client) throws -> OAuth.Attempt {
-        var generator = Fixture.Chance(state: 1)
+        var generator = Random.Splitmix64(seed: 1)
         return try attempt(server, as: client, using: &generator)
     }
 
-    static func attempt(_ server: OAuth.Server, as client: OAuth.Client, using generator: inout Fixture.Chance) throws -> OAuth.Attempt {
+    static func attempt(_ server: OAuth.Server, as client: OAuth.Client, using generator: inout Random.Splitmix64) throws -> OAuth.Attempt {
         try server.attempt(
             as: client,
             redirect: Fixture.uri("https://app.example.com/back"),
@@ -154,7 +155,7 @@ import Time
 
     @Test func `two attempts share neither state nor verifier`() throws {
         let server = try Fixture.server(Fixture.Desk([]))
-        var generator = Fixture.Chance(state: 1)
+        var generator = Random.Splitmix64(seed: 1)
         let first = try Self.attempt(server, as: Fixture.app(), using: &generator)
         let second = try Self.attempt(server, as: Fixture.app(), using: &generator)
         #expect(first.state != second.state)
@@ -240,7 +241,7 @@ import Time
         #expect(throws: OAuth.Error.unproven) {
             try Self.attempt(Fixture.server(desk, metadata: Fixture.metadata(challenges: ["plain"])), as: Fixture.app())
         }
-        var generator = Fixture.Chance(state: 1)
+        var generator = Random.Splitmix64(seed: 1)
         let redirect = try Fixture.uri("http://app.example.com/back")
         #expect(throws: OAuth.Error.insecure(redirect.host)) {
             try Fixture.server(desk).attempt(as: Fixture.app(), redirect: redirect, using: &generator)

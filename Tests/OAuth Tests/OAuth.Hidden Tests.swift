@@ -2,6 +2,7 @@ import IETF_RFC_6749
 import IETF_RFC_6750
 import IETF_RFC_7636
 import OAuth
+import Random
 import Testing
 
 @Suite struct `OAuth.Hidden Tests` {
@@ -19,7 +20,7 @@ import Testing
     @Test func `a client and an attempt show none of their secrets`() throws {
         let client = OAuth.Client(try .init("app"), authentication: .post(OAuth.Hidden(try .init("client-word"))))
         #expect(!String(reflecting: client).contains("client-word"))
-        var generator = Fixture.Chance(state: 1)
+        var generator = Random.Splitmix64(seed: 1)
         let attempt = try Fixture.server(Fixture.Desk([])).attempt(
             as: client,
             redirect: Fixture.uri("https://app.example.com/back"),

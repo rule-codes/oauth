@@ -19,6 +19,7 @@ let package = Package(
         .trait(name: "Discovery", description: "OAuth Discovery: the authorization server of a protected resource, found over public addresses only")
     ],
     dependencies: [
+        .package(url: "https://github.com/rule-codes/random", branch: "main"),
         .package(url: "https://github.com/rule-codes/byte", branch: "main"),
         .package(url: "https://github.com/rule-codes/clock", branch: "main"),
         .package(url: "https://github.com/rule-codes/domain-name-system", branch: "main"),
@@ -106,6 +107,7 @@ let package = Package(
                 .product(name: "IETF RFC 8707", package: "ietf-rfc-8707"),
                 .product(name: "IETF RFC 9110", package: "ietf-rfc-9110"),
                 .product(name: "IETF RFC 9207", package: "ietf-rfc-9207"),
+                .product(name: "Random", package: "random"),
                 .product(name: "Time", package: "time"),
             ]
         ),
