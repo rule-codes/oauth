@@ -2,6 +2,7 @@ import Byte
 import Clock_Concurrency
 import HTTP
 import HTTP_Client
+import IETF_RFC_3986
 import IETF_RFC_6749
 import IETF_RFC_6750
 import IETF_RFC_9110
@@ -228,6 +229,35 @@ import Testing
         #expect(try await client.send(request).status == .ok)
         #expect(await api.requests.map { $0.headers[name].map(\.text) } == [["one"], ["two"]])
         #expect(await api.requests.last?.headers[.authorization] == request.headers[.authorization])
+    }
+
+    enum Order: CaseIterable, Sendable {
+        case originFirst, credentialFirst
+    }
+
+    @Test(arguments: Order.allCases)
+    func `the token goes to the client's own origins, and a call to another host goes without it`(order: Order) async throws {
+        let api = Fixture.Desk { _, _ in Fixture.answer("") }
+        let store = OAuth.Store.Memory(try Fixture.token("one", refresh: "again"))
+        let credential = OAuth.Credential(refreshedBy: try Fixture.server(Fixture.Desk([])), as: try Fixture.app(), in: store)
+        let origin = IETF.RFC.`3986`.URI(unchecked: "https://api.shop.example")
+        let other = IETF.RFC.`3986`.URI(unchecked: "https://files.shop.example")
+        let client =
+            switch order {
+            case .originFirst: api.client.origin(origin, and: [other]).authorized(by: credential)
+            case .credentialFirst: api.client.authorized(by: credential).origin(origin, and: [other])
+            }
+        let addresses = ["https://api.shop.example/a", "https://files.shop.example/b", "https://elsewhere.example/c", "http://api.shop.example/d"]
+        for address in addresses {
+            let target = IETF.RFC.`3986`.URI(unchecked: address)
+            let request = Fixture.Request(method: .get, target: .resource(target))
+            #expect(try await client.reaching(target).send(request).status == .ok)
+            #expect(try await client.reaching(target).stream(request).status == .ok)
+        }
+        #expect(
+            await api.requests.map { $0.headers[.authorization].map(\.text) }
+                == [["Bearer one"], ["Bearer one"], ["Bearer one"], ["Bearer one"], [], [], [], []]
+        )
     }
 
     @Test func `a token that no header can hold is not sent`() async throws {

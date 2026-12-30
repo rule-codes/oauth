@@ -254,7 +254,7 @@
             }
         }
 
-        // CEILING: The client it returns holds two closures, each with what it captures.
+        // CEILING: The client it returns holds two closures, each with what it captures, and the client as it was, for an address of another host.
         @Test
         func `HTTP.Client.authorized(by:) wraps the client it is given`() throws {
             let credential = OAuth.Credential(
@@ -263,7 +263,7 @@
                 in: OAuth.Store.Memory()
             )
             let site = Self.site(Self.issued)
-            Self.record("HTTP.Client.authorized(by:)", expected: 3) {
+            Self.record("HTTP.Client.authorized(by:)", expected: 4) {
                 Benchmark.consume(site.authorized(by: credential))
             }
         }
@@ -279,7 +279,7 @@
             }
         }
 
-        // CEILING: The client it returns holds two closures, each with what it captures.
+        // CEILING: The client it returns holds two closures, each with what it captures, and the client as it was, for an address of another host.
         @Test
         func `HTTP.Client.authorized(by:writing:) wraps the client it is given`() throws {
             let credential = OAuth.Credential(
@@ -290,7 +290,7 @@
             let site = Self.site(Self.issued)
             let field = IETF.RFC.`9110`.Field(name: .authorization, value: .init(unchecked: "Own token"))
             let write: @Sendable (OAuth.Token) throws(IETF.RFC.`9110`.Field.Error) -> IETF.RFC.`9110`.Field = { _ in field }
-            Self.record("HTTP.Client.authorized(by:writing:)", expected: 3) {
+            Self.record("HTTP.Client.authorized(by:writing:)", expected: 4) {
                 Benchmark.consume(site.authorized(by: credential, writing: write))
             }
         }

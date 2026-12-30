@@ -51,14 +51,15 @@ extension HTTP.Client {
         by credential: OAuth.Credential<Store>,
         writing field: @escaping @Sendable (OAuth.Token) throws(IETF.RFC.`9110`.Field.Error) -> IETF.RFC.`9110`.Field
     ) -> Self {
-        let client = self
-        return Self(
-            send: { request throws(HTTP.Client.Error) in
-                try await credential.response(to: request, writing: field) { request throws(HTTP.Client.Error) in try await client.send(request) }
-            },
-            streaming: HTTP.Client.Streaming { request throws(HTTP.Client.Error) in
-                try await credential.response(to: request, writing: field) { request throws(HTTP.Client.Error) in try await client.stream(request) }
-            }
-        )
+        authorized(wrapping: { client in
+            Self(
+                send: { request throws(HTTP.Client.Error) in
+                    try await credential.response(to: request, writing: field) { request throws(HTTP.Client.Error) in try await client.send(request) }
+                },
+                streaming: HTTP.Client.Streaming { request throws(HTTP.Client.Error) in
+                    try await credential.response(to: request, writing: field) { request throws(HTTP.Client.Error) in try await client.stream(request) }
+                }
+            )
+        })
     }
 }
