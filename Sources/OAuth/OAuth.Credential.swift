@@ -1,5 +1,5 @@
 import Byte
-import Clock_Concurrency
+public import Clock_Concurrency
 import HTTP
 import HTTP_Client
 public import IETF_RFC_6749
@@ -17,9 +17,9 @@ extension OAuth {
         var refusal: OAuth.Error?
         var renewal: Task<Result<OAuth.Token, OAuth.Error>, Never>?
 
-        init(
+        public init(
             in store: Store,
-            margin: Duration,
+            margin: Duration = .seconds(60),
             wall: Clock.Wall,
             renew: @escaping @Sendable (OAuth.Token?) async throws(OAuth.Error) -> OAuth.Token
         ) {

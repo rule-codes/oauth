@@ -131,6 +131,27 @@ import Testing
         await #expect(throws: HTTP.Client.Error.unreachable) { try await client.send(Self.request()) }
     }
 
+    @Test func `a renewal of the caller's own gives the first token and each next one, once for calls that wait together`() async throws {
+        let clock = Clock.Test()
+        let desk = Fixture.Desk { _, _ in Fixture.answer("") }
+        let credential = OAuth.Credential(in: OAuth.Store.Memory(), wall: Fixture.wall(clock)) { old throws(OAuth.Error) in
+            do throws(HTTP.Client.Error) { _ = try await desk.client.send(Self.request()) } catch { throw .client(error) }
+            do {
+                return try Fixture.token(old == nil ? "one" : "two", lifetime: old == nil ? .seconds(1800) : nil)
+            } catch {
+                throw .malformed
+            }
+        }
+        let client = Self.api(accepting: ["one", "two"]).client.authorized(by: credential)
+        #expect(try await Self.statuses(of: client, count: 20) == Array(repeating: .ok, count: 20))
+        #expect(await desk.requests.count == 1)
+        await clock.advance(by: .seconds(1739))
+        #expect(try await credential.token().access.value.token == "one")
+        await clock.advance(by: .seconds(1))
+        #expect(try await credential.token().access.value.token == "two")
+        #expect(await desk.requests.count == 2)
+    }
+
     @Test func `client credentials ask for the first token and for each next one`() async throws {
         let clock = Clock.Test()
         let desk = Fixture.Desk { _, count in Fixture.granted("t\(count)") }

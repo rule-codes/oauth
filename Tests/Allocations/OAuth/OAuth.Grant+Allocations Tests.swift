@@ -231,6 +231,15 @@
             }
         }
 
+        @Test
+        func `OAuth.Credential.init(in:margin:wall:renew:) over an empty store`() {
+            let store = OAuth.Store.Memory()
+            let wall = Clock.Wall(fixed: Time.Instant(secondsSinceUnixEpoch: 0))
+            Self.record("OAuth.Credential.init(in:margin:wall:renew:)", expected: 1) {
+                Benchmark.consume(OAuth.Credential(in: store, wall: wall) { _ throws(OAuth.Error) in throw .ended })
+            }
+        }
+
         // CEILING: The storage is of the task that waits for the actor, not of the token.
         @Test
         func `OAuth.Credential.replace(with:) over a memory store`() throws {
