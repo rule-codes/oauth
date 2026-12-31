@@ -14,6 +14,7 @@ let package = Package(
     products: [
         .library(name: "OAuth", targets: ["OAuth"]),
         .library(name: "OAuth Discovery", targets: ["OAuth Discovery"]),
+        .library(name: "OAuth Test Support", targets: ["OAuth Test Support"]),
     ],
     traits: [
         .trait(name: "Discovery", description: "OAuth Discovery: the authorization server of a protected resource, found over public addresses only")
@@ -91,6 +92,16 @@ let package = Package(
                 .product(name: "IETF RFC 9728", package: "ietf-rfc-9728", condition: .when(traits: ["Discovery"])),
             ]
         ),
+        .target(
+            name: "OAuth Test Support",
+            dependencies: [
+                .target(name: "OAuth"),
+                .product(name: "Byte Test Support", package: "byte"),
+                .product(name: "HTTP Client", package: "http-client"),
+                .product(name: "IETF RFC 6749", package: "ietf-rfc-6749"),
+                .product(name: "IETF RFC 9110", package: "ietf-rfc-9110"),
+            ]
+        ),
         .testTarget(
             name: "OAuth Tests",
             dependencies: [
@@ -112,6 +123,17 @@ let package = Package(
                 .product(name: "IETF RFC 9207", package: "ietf-rfc-9207"),
                 .product(name: "Random", package: "random"),
                 .product(name: "Time", package: "time"),
+            ]
+        ),
+        .testTarget(
+            name: "OAuth Test Support Tests",
+            dependencies: [
+                .target(name: "OAuth Test Support"),
+                .product(name: "Byte", package: "byte"),
+                .product(name: "HTTP", package: "http"),
+                .product(name: "HTTP Client", package: "http-client"),
+                .product(name: "IETF RFC 6749", package: "ietf-rfc-6749"),
+                .product(name: "IETF RFC 9110", package: "ietf-rfc-9110"),
             ]
         ),
         .testTarget(
