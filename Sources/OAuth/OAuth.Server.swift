@@ -160,7 +160,7 @@ extension OAuth.Server {
         if let refusal = OAuth.Server.refusal(in: bytes) { throw .refused(refusal) }
         guard response.status.isSuccessful else { throw .status(response.status) }
         let read = try OAuth.Server.message { () throws(IETF.RFC.`6749`.Error) in
-            try IETF.RFC.`8628`.Authorization.Response(decoding: bytes.map(\.bitPattern))
+            try IETF.RFC.`8628`.Authorization.Response(decoding: bytes)
         }
         return try OAuth.Device(read, asked: asked)
     }
