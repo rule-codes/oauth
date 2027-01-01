@@ -53,7 +53,7 @@
             let answer = try await client.document(at: location)
             guard answer.status == .ok else { throw .status(answer.status) }
             let resource = try Self.resource { () throws(IETF.RFC.`9728`.Error) in
-                try IETF.RFC.`9728`.Metadata(decoding: (answer.content ?? []).map(\.bitPattern))
+                try IETF.RFC.`9728`.Metadata(decoding: answer.content ?? [])
             }
             guard resource.resource.value == address.value else {
                 throw .resource(.invalidParameter("resource", reason: "must be the address asked for"))
