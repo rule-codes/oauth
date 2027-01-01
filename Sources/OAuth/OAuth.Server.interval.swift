@@ -185,25 +185,25 @@ extension OAuth.Server {
     ) async throws(OAuth.Error) -> OAuth.Token {
         let asked = wall.now
         let response = try await answer(to: body, at: metadata.token, as: client)
-        let bytes = (response.content ?? []).map(\.bitPattern)
+        let bytes = response.content ?? []
         if let refusal = OAuth.Server.refusal(in: bytes) { throw .refused(refusal) }
         guard response.status.isSuccessful else { throw .status(response.status) }
         let read = try reply(decoding: bytes)
         return try OAuth.Token(read, asked: asked, scope: scope, replacing: refresh, renewable: renewable)
     }
 
-    private func reply(decoding bytes: [UInt8]) throws(OAuth.Error) -> IETF.RFC.`6749`.Token.Response {
+    private func reply(decoding bytes: [Byte]) throws(OAuth.Error) -> IETF.RFC.`6749`.Token.Response {
         if let object = object(in: bytes) {
             return try OAuth.Server.message { () throws(IETF.RFC.`6749`.Error) in try IETF.RFC.`6749`.Token.Response(json: object) }
         }
         return try OAuth.Server.message { () throws(IETF.RFC.`6749`.Error) in try IETF.RFC.`6749`.Token.Response(decoding: bytes) }
     }
 
-    private func object(in bytes: [UInt8]) -> IETF.RFC.`8259`.Object? {
+    private func object(in bytes: [Byte]) -> IETF.RFC.`8259`.Object? {
         guard !metadata.bearers.isEmpty else { return nil }
         let value: IETF.RFC.`8259`.Value
         do throws(IETF.RFC.`8259`.Error) {
-            value = try IETF.RFC.`8259`.Decode.parse(bytes.map { Byte(bitPattern: $0) })
+            value = try IETF.RFC.`8259`.Decode.parse(bytes)
         } catch {
             return nil
         }
@@ -214,7 +214,7 @@ extension OAuth.Server {
         return object
     }
 
-    static func refusal(in bytes: [UInt8]) -> IETF.RFC.`6749`.Token.Error? {
+    static func refusal(in bytes: [Byte]) -> IETF.RFC.`6749`.Token.Error? {
         do throws(IETF.RFC.`6749`.Error) {
             return try IETF.RFC.`6749`.Token.Error(decoding: bytes)
         } catch {

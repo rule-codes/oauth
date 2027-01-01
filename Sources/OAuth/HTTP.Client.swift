@@ -10,14 +10,14 @@ extension HTTP.Client {
     }
 
     func answer(
-        to body: [UInt8],
+        to body: [Byte],
         type: String,
         at endpoint: OAuth.Endpoint,
         authorization: String? = nil
     ) async throws(OAuth.Error) -> IETF.RFC.`9110`.Message.Response<[Byte]> {
         var fields = [(IETF.RFC.`9110`.Field.Name.contentType, type)]
         if let authorization { fields.append((.authorization, authorization)) }
-        return try await response(to: .post, at: endpoint, fields: fields, body: body.map { Byte(bitPattern: $0) })
+        return try await response(to: .post, at: endpoint, fields: fields, body: body)
     }
 
     private func response(

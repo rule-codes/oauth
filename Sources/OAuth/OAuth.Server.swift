@@ -79,7 +79,7 @@ extension OAuth.Server {
         as client: OAuth.Client
     ) async throws(OAuth.Error) -> IETF.RFC.`9110`.Message.Response<[Byte]> {
         try await self.client.answer(
-            to: Array(body.utf8),
+            to: Array(utf8: body),
             type: IETF.RFC.`6749`.Token.Request.contentType,
             at: endpoint,
             authorization: client.authorization
@@ -93,7 +93,7 @@ extension OAuth.Server {
     public func register(_ metadata: IETF.RFC.`7591`.Metadata) async throws(OAuth.Error) -> OAuth.Client {
         guard let endpoint = self.metadata.registration else { throw .absent(.registration) }
         let response = try await client.answer(to: metadata.encoded(), type: "application/json", at: endpoint)
-        let bytes = (response.content ?? []).map(\.bitPattern)
+        let bytes = response.content ?? []
         guard response.status.isSuccessful else {
             let refusal: IETF.RFC.`7591`.Refusal
             do throws(IETF.RFC.`7591`.Error) {
@@ -156,11 +156,11 @@ extension OAuth.Server {
         }
         let asked = wall.now
         let response = try await answer(to: body, at: endpoint, as: client)
-        let bytes = (response.content ?? []).map(\.bitPattern)
+        let bytes = response.content ?? []
         if let refusal = OAuth.Server.refusal(in: bytes) { throw .refused(refusal) }
         guard response.status.isSuccessful else { throw .status(response.status) }
         let read = try OAuth.Server.message { () throws(IETF.RFC.`6749`.Error) in
-            try IETF.RFC.`8628`.Authorization.Response(decoding: bytes)
+            try IETF.RFC.`8628`.Authorization.Response(decoding: bytes.map(\.bitPattern))
         }
         return try OAuth.Device(read, asked: asked)
     }

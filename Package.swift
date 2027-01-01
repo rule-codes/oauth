@@ -96,7 +96,6 @@ let package = Package(
             name: "OAuth Test Support",
             dependencies: [
                 .target(name: "OAuth"),
-                .product(name: "Byte Test Support", package: "byte"),
                 .product(name: "HTTP Client", package: "http-client"),
                 .product(name: "IETF RFC 6749", package: "ietf-rfc-6749"),
                 .product(name: "IETF RFC 9110", package: "ietf-rfc-9110"),

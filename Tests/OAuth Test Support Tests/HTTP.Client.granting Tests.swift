@@ -15,7 +15,7 @@ import Testing
         let response = try IETF.RFC.`6749`.Token.Response(accessToken: .init("access-invented"), tokenType: .bearer)
         let answer = try await Self.answer(of: .granting(response))
         #expect(answer.status == .ok)
-        #expect(answer.content == response.encoded().map(Byte.init(bitPattern:)))
+        #expect(answer.content == response.encoded())
     }
 
     @Test func `the refusing client answers with the status of the refusal`() async throws {
