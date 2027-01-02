@@ -132,6 +132,8 @@ let package = Package(
                 .product(name: "HTTP", package: "http"),
                 .product(name: "HTTP Client", package: "http-client"),
                 .product(name: "IETF RFC 6749", package: "ietf-rfc-6749"),
+                .product(name: "IETF RFC 6750", package: "ietf-rfc-6750"),
+                .product(name: "Time", package: "time"),
                 .product(name: "IETF RFC 9110", package: "ietf-rfc-9110"),
             ]
         ),
